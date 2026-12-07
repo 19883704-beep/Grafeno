@@ -1,6 +1,7 @@
 <resources>
     <string name="app_name">LumaCine</string>
     <string name="tab_home">Inicio</string>
+    <string name="tab_plugins">Plugins</string>
     <string name="tab_series">Series</string>
     <string name="tab_stats">Estadísticas</string>
     <string name="tab_settings">Ajustes</string>

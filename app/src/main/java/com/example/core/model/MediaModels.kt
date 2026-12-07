@@ -4,6 +4,7 @@ import com.example.core.util.MediaClassifier
 
 enum class LibraryTab {
     HOME,
+    PLUGINS,
     SERIES,
     STATS,
     SETTINGS,

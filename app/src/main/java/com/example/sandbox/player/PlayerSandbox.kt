@@ -17,10 +17,13 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import com.example.core.model.AudioTrackInfo
 import com.example.core.model.BufferProfile
@@ -75,6 +78,8 @@ class PlayerSandbox(
     private var currentExternalSubUri: String? = null
     private var currentExternalSubMime: String? = null
     private var currentExternalSubLabel: String? = null
+    private var currentMimeType: String? = null
+    private var currentMediaDataSourceFactory: DataSource.Factory? = null
 
     private val _state = MutableStateFlow(PlayerEngineState())
     val state: StateFlow<PlayerEngineState> = _state.asStateFlow()
@@ -266,6 +271,8 @@ class PlayerSandbox(
         externalSubtitleUri: String? = null,
         externalSubtitleMime: String? = null,
         externalSubtitleLabel: String? = null,
+        mimeType: String? = null,
+        mediaDataSourceFactory: DataSource.Factory? = null,
     ) {
         try {
             currentUri = uriString
@@ -273,6 +280,8 @@ class PlayerSandbox(
             currentExternalSubUri = externalSubtitleUri
             currentExternalSubMime = externalSubtitleMime
             currentExternalSubLabel = externalSubtitleLabel ?: "Subtítulo externo"
+            currentMimeType = mimeType
+            currentMediaDataSourceFactory = mediaDataSourceFactory
 
             val player = ensurePlayer(
                 decoderPreference = decoderPreference,
@@ -289,6 +298,7 @@ class PlayerSandbox(
                 externalSubtitleUri = externalSubtitleUri,
                 externalSubtitleMime = externalSubtitleMime,
                 externalSubtitleLabel = currentExternalSubLabel,
+                mimeType = mimeType,
             )
 
             _state.update {
@@ -300,7 +310,17 @@ class PlayerSandbox(
                 )
             }
 
-            player.setMediaItem(mediaItem, startPositionMs.coerceAtLeast(0L))
+            if (mediaDataSourceFactory == null) {
+                player.setMediaItem(mediaItem, startPositionMs.coerceAtLeast(0L))
+            } else {
+                val mediaSourceFactory = DefaultMediaSourceFactory(
+                    DefaultDataSource.Factory(context, mediaDataSourceFactory),
+                )
+                player.setMediaSource(
+                    mediaSourceFactory.createMediaSource(mediaItem),
+                    startPositionMs.coerceAtLeast(0L),
+                )
+            }
             player.setPlaybackSpeed(speed)
             player.prepare()
             player.playWhenReady = true
@@ -314,6 +334,17 @@ class PlayerSandbox(
                     canRetryWithFfmpeg = decoderPreference != DecoderPreference.FFMPEG_PREFER,
                 )
             }
+
+        }
+    }
+
+    fun reportPlaybackError(message: String) {
+        supervisor.markDegraded(SandboxId.PLAYER, message)
+        _state.update {
+            it.copy(
+                isolatedError = message,
+                canRetryWithFfmpeg = false,
+            )
         }
     }
 
@@ -332,6 +363,8 @@ class PlayerSandbox(
             externalSubtitleUri = currentExternalSubUri,
             externalSubtitleMime = currentExternalSubMime,
             externalSubtitleLabel = currentExternalSubLabel,
+            mimeType = currentMimeType,
+            mediaDataSourceFactory = currentMediaDataSourceFactory,
         )
     }
 
@@ -349,7 +382,16 @@ class PlayerSandbox(
             .buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
             .build()
-        player.setMediaItem(item, resumePos)
+        val sourceFactory = currentMediaDataSourceFactory
+        if (sourceFactory == null) {
+            player.setMediaItem(item, resumePos)
+        } else {
+            player.setMediaSource(
+                DefaultMediaSourceFactory(DefaultDataSource.Factory(context, sourceFactory))
+                    .createMediaSource(item),
+                resumePos,
+            )
+        }
         player.prepare()
         player.playWhenReady = wasPlaying
         _state.update { it.copy(subtitlesEnabled = true) }
@@ -465,6 +507,7 @@ class PlayerSandbox(
         externalSubtitleUri: String?,
         externalSubtitleMime: String?,
         externalSubtitleLabel: String?,
+        mimeType: String? = null,
     ): MediaItem {
         val builder = MediaItem.Builder()
             .setUri(Uri.parse(uriString))
@@ -473,6 +516,7 @@ class PlayerSandbox(
                     .setTitle(title)
                     .build(),
             )
+        if (!mimeType.isNullOrBlank()) builder.setMimeType(mimeType)
 
         if (!externalSubtitleUri.isNullOrBlank() && !externalSubtitleMime.isNullOrBlank()) {
             val subConfig = MediaItem.SubtitleConfiguration.Builder(Uri.parse(externalSubtitleUri))

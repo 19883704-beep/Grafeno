@@ -7,6 +7,7 @@ Reproductor de video local modular para Android construido con **Kotlin**, **Jet
 ## Características principales
 
 - **Catálogo local estilo streaming**: Agrupación automática de películas, series y anime por temporadas y episodios (`CatalogGrouper` y `MediaClassifier`), sección *Seguir viendo*, vista destacada y detalle de títulos.
+- **Plugins Kino para videos**: Explora catálogos de películas y anime o instala un plugin mediante `owner/repo` o URL del manifiesto. Al activar un plugin se selecciona y carga su Inicio; si falla o se agota el tiempo, se detiene el indicador y se muestra el error. Los ajustes de texto, contraseña y selección están disponibles; también se pueden buscar películas o series/anime, abrir episodios y reproducirlos. Antes de instalar, revisa y aprueba individualmente los hosts a los que el código de terceros puede conectarse. El runtime cubre parcialmente `apiVersion` hasta 7 (`kino.config.get`, `kino.fetch` binario/Base64 y AES-GCM), requiere Android 10 o superior y mantiene los hosts aprobados como límite incluso cuando el manifiesto pide hosts ilimitados. Plugins que requieren navegador integrado, otras APIs o capacidades no implementadas pueden no funcionar. Esto no representa soporte completo de API 1–20.
 - **Barra superior de filtros y búsqueda morfing**: Selector de categorías (*Todo*, *Películas*, *Series*, *Anime*) sobre cristal esmerilado con indicador deslizante animado y búsqueda horizontal expansible que oculta suavemente los filtros al activarse.
 - **Reproductor Media3 + FFmpeg**: Decodificación prioritaria por hardware con respaldo por software mediante `nextlib-media3ext`, ajuste de relación de aspecto, velocidad de reproducción, gestos de brillo/volumen/avance y soporte Picture-in-Picture.
 - **Subtítulos y miniaturas**: Carga de subtítulos externos (`.srt`, `.vtt`, `.ass`), generación en caché de miniaturas y extracción de color acento dinámico (`androidx.palette`).
@@ -142,6 +143,7 @@ app/src/main/java/com/example/
 │   ├── metadata/                   # GeminiRestClient, OpenCatalogClient y orquestador
 │   ├── pip/                        # Coordinador de Picture-in-Picture
 │   ├── player/                     # PlayerSandbox (Media3 + NextLib FFmpeg)
+│   ├── plugins/                    # Runtime aislado, red restringida y contratos Kino
 │   ├── storage/                    # Escáner SAF, NfoMetadataCodec y gestión de archivos
 │   ├── subtitles/                  # Resolución y carga de subtítulos
 │   └── thumbnail/                  # Extracción y caché de miniaturas
@@ -149,6 +151,7 @@ app/src/main/java/com/example/
     ├── components/                 # Superficies FrostedGlass y fondos dinámicos
     ├── library/                    # Inicio, barra de búsqueda morfing, series, estadísticas y ajustes
     ├── navigation/                 # LumaCineNavHost (Navigation Compose type-safe)
+    ├── plugins/                    # Catálogo, instalación y biblioteca de plugins Kino
     ├── player/                     # Pantalla de reproductor y hojas de pistas/ajustes
     └── theme/                      # Paleta, tipografía local (res/font) y LumaVisualConfig
 ```

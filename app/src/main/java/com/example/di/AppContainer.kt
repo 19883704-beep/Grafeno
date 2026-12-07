@@ -5,10 +5,12 @@ import com.example.core.sandbox.SandboxSupervisor
 import com.example.data.local.LumaCineDatabase
 import com.example.data.local.PreferencesDataStore
 import com.example.data.repository.MediaLibraryRepository
+import com.example.data.repository.KinoPluginRepository
 import com.example.sandbox.metadata.GeminiRestClient
 import com.example.sandbox.metadata.MetadataAgentOrchestrator
 import com.example.sandbox.metadata.OpenCatalogClient
 import com.example.sandbox.player.PlayerSandbox
+import com.example.sandbox.plugins.KinoPluginRuntime
 import com.example.sandbox.storage.FolderScannerSandbox
 import com.example.sandbox.storage.SafFileManagerSandbox
 import com.example.sandbox.subtitles.SubtitleSandbox
@@ -20,6 +22,8 @@ class AppContainer(context: Context) {
     val supervisor: SandboxSupervisor = SandboxSupervisor()
     val database: LumaCineDatabase = LumaCineDatabase.getInstance(appContext)
     val preferences: PreferencesDataStore = PreferencesDataStore(appContext)
+    val kinoPluginRepository: KinoPluginRepository = KinoPluginRepository(database.lumaCineDao())
+    val kinoPluginRuntime: KinoPluginRuntime = KinoPluginRuntime(appContext)
 
     val folderScanner: FolderScannerSandbox = FolderScannerSandbox(appContext, supervisor)
     val playerSandbox: PlayerSandbox = PlayerSandbox(appContext, supervisor)

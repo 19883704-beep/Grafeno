@@ -26,6 +26,7 @@ enum class SandboxId(val label: String) {
     PLAYER("Media3 Engine"),
     DATABASE("Local Vault"),
     METADATA_AGENT("Agente Metadatos & IA"),
+    PLUGINS("Plugins de Kino"),
 }
 
 enum class SandboxStatus {

@@ -46,6 +46,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.LiveTv
 import androidx.compose.material.icons.rounded.Tune
@@ -88,6 +89,8 @@ import com.example.core.model.SeriesGroup
 import com.example.core.model.VideoItem
 import com.example.ui.components.DynamicAmbientBackdrop
 import com.example.ui.components.FrostedGlassSurface
+import com.example.ui.plugins.KinoPluginsScreen
+import com.example.ui.plugins.KinoPluginsViewModel
 import com.example.ui.theme.DynamicColorEngine
 import com.example.ui.theme.LocalLumaVisualConfig
 import com.example.ui.theme.LumaTransitions
@@ -96,8 +99,10 @@ import com.example.ui.theme.PearlSurface
 @Composable
 fun LibraryScreen(
     viewModel: LibraryViewModel,
+    kinoPluginsViewModel: KinoPluginsViewModel,
     windowSizeClass: WindowSizeClass,
     onOpenPlayer: (String) -> Unit,
+    onOpenPluginMovie: (pluginId: String, ref: String, title: String) -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
@@ -186,6 +191,13 @@ fun LibraryScreen(
                                         arrayOf("video/*", "application/x-matroska"),
                                     )
                                 },
+                            )
+                        }
+
+                        LibraryTab.PLUGINS -> {
+                            KinoPluginsScreen(
+                                viewModel = kinoPluginsViewModel,
+                                onOpenMovie = onOpenPluginMovie,
                             )
                         }
 
@@ -392,6 +404,7 @@ private fun FloatingLiquidBottomBar(
     val tabs = remember {
         listOf(
             Triple(LibraryTab.HOME, R.string.tab_home, Icons.Rounded.Home),
+            Triple(LibraryTab.PLUGINS, R.string.tab_plugins, Icons.Rounded.Extension),
             Triple(LibraryTab.SERIES, R.string.tab_series, Icons.Rounded.LiveTv),
             Triple(LibraryTab.STATS, R.string.tab_stats, Icons.Rounded.BarChart),
             Triple(LibraryTab.SETTINGS, R.string.tab_settings, Icons.Rounded.Tune),
@@ -470,6 +483,7 @@ private fun DockedFrostedBottomBar(
     val tabs = remember {
         listOf(
             Triple(LibraryTab.HOME, R.string.tab_home, Icons.Rounded.Home),
+            Triple(LibraryTab.PLUGINS, R.string.tab_plugins, Icons.Rounded.Extension),
             Triple(LibraryTab.SERIES, R.string.tab_series, Icons.Rounded.LiveTv),
             Triple(LibraryTab.STATS, R.string.tab_stats, Icons.Rounded.BarChart),
             Triple(LibraryTab.SETTINGS, R.string.tab_settings, Icons.Rounded.Tune),
@@ -585,6 +599,13 @@ private fun LibraryNavigationRail(
             onClick = { onSelectTab(LibraryTab.HOME) },
             icon = { Icon(Icons.Rounded.Home, contentDescription = stringResource(R.string.tab_home)) },
             label = { Text(stringResource(R.string.tab_home)) },
+            colors = colors,
+        )
+        NavigationRailItem(
+            selected = selectedTab == LibraryTab.PLUGINS,
+            onClick = { onSelectTab(LibraryTab.PLUGINS) },
+            icon = { Icon(Icons.Rounded.Extension, contentDescription = stringResource(R.string.tab_plugins)) },
+            label = { Text(stringResource(R.string.tab_plugins)) },
             colors = colors,
         )
         NavigationRailItem(

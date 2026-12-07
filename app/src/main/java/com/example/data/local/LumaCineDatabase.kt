@@ -16,8 +16,9 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         WatchStatEntity::class,
         TitleWatchStatEntity::class,
         HourlyWatchStatEntity::class,
+        KinoPluginEntity::class,
     ],
-    version = 4,
+    version = 6,
     exportSchema = false,
 )
 abstract class LumaCineDatabase : RoomDatabase() {
@@ -74,6 +75,32 @@ abstract class LumaCineDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS kino_plugins (
+                        id TEXT NOT NULL,
+                        address TEXT NOT NULL,
+                        manifestUrl TEXT NOT NULL,
+                        manifestJson TEXT NOT NULL,
+                        entryCode TEXT NOT NULL,
+                        approvedHostsJson TEXT NOT NULL,
+                        enabled INTEGER NOT NULL,
+                        installedAtMs INTEGER NOT NULL,
+                        PRIMARY KEY(id)
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
+        val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE kino_plugins ADD COLUMN settingsJson TEXT NOT NULL DEFAULT '{}'")
+            }
+        }
+
         fun getInstance(context: Context): LumaCineDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -81,7 +108,7 @@ abstract class LumaCineDatabase : RoomDatabase() {
                     LumaCineDatabase::class.java,
                     "lumacine_vault.db",
                 )
-                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }

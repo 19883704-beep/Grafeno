@@ -115,6 +115,7 @@ dependencies {
   // implementation(libs.androidx.media3.session)
   implementation(libs.androidx.media3.common)
   implementation(libs.androidx.media3.extractor)
+  implementation(libs.androidx.media3.datasource.okhttp)
   implementation(libs.nextlib.media3ext)
   implementation(libs.kotlinx.serialization.json)
   // implementation(libs.converter.moshi)

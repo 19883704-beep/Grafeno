@@ -18,9 +18,14 @@ import com.example.core.sandbox.SandboxSupervisor
 import com.example.core.util.FormatUtils
 import com.example.core.util.MediaClassifier
 import com.example.data.local.PreferencesDataStore
+import com.example.data.repository.KinoPluginRepository
 import com.example.data.repository.MediaLibraryRepository
 import com.example.sandbox.player.PlayerEngineState
 import com.example.sandbox.player.PlayerSandbox
+import com.example.sandbox.plugins.KinoPluginNetwork
+import com.example.sandbox.plugins.KinoPluginResultParser
+import com.example.sandbox.plugins.KinoPluginRuntime
+import com.example.sandbox.plugins.KinoPluginStream
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +39,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonPrimitive
 
 enum class PlayerSheet {
     NONE,
@@ -79,8 +85,11 @@ class PlayerViewModel(
     private val playerSandbox: PlayerSandbox,
     private val preferences: PreferencesDataStore,
     private val supervisor: SandboxSupervisor,
+    private val kinoPluginRepository: KinoPluginRepository,
+    private val kinoPluginRuntime: KinoPluginRuntime,
 ) : ViewModel() {
 
+    private val kinoPluginNetwork = KinoPluginNetwork()
     private val chromeState = MutableStateFlow(PlayerChromeState())
     private var tickerJob: Job? = null
     private var trackObserverJob: Job? = null
@@ -138,7 +147,6 @@ class PlayerViewModel(
         viewModelScope.launch {
             val item = repository.getVideoItem(videoUri)
             val savedState = repository.getPlaybackState(videoUri)
-            val prefs = preferences.resolvedSettings.first().effective
 
             val fallbackTitle = item?.title
                 ?: Uri.parse(videoUri).lastPathSegment?.substringAfterLast('/')?.let { FormatUtils.cleanTitle(it) }
@@ -151,64 +159,141 @@ class PlayerViewModel(
                 durationMs = savedState?.durationMs ?: 0L,
             )
 
-            chromeState.update {
-                it.copy(
-                    videoUri = videoUri,
-                    title = fallbackTitle,
-                    videoItem = item,
-                    resolvedCategory = initialCategory,
-                    aspectMode = prefs.defaultAspectMode,
-                    controlsVisible = true,
-                    activeSheet = PlayerSheet.NONE,
-                    toastMessage = null,
-                )
-            }
-
-            val resumePos = if (prefs.resumePolicy == ResumePolicy.ALWAYS_START) {
-                0L
-            } else {
-                savedState?.lastPositionMs?.let { pos ->
-                    val dur = item?.durationMs ?: savedState.durationMs
-                    if (dur > 0L && pos > dur - 3_000L) 0L else pos
-                } ?: 0L
-            }
-
-            val startSpeed = if (prefs.rememberSpeedPerVideo) {
-                savedState?.playbackSpeed ?: prefs.defaultSpeed
-            } else {
-                prefs.defaultSpeed
-            }
-
-            handledCompletionForUri = null
-            holdSpeedRestoreTarget = null
-            pendingWatchDeltaMs = 0L
-            sessionWatchedMs = 0L
-            lastTrackSignature = ""
-            val nowElapsed = SystemClock.elapsedRealtime()
-            lastTickElapsedMs = nowElapsed
-            lastSavedAtElapsedMs = nowElapsed
-            lastLivePublishElapsedMs = 0L
-
-            playerSandbox.loadMedia(
-                uriString = videoUri,
+            startPlayback(
+                videoUri = videoUri,
                 title = fallbackTitle,
-                startPositionMs = resumePos,
-                speed = startSpeed,
-                decoderPreference = prefs.decoderPreference,
-                enableDecoderFallback = prefs.enableSoftwareDecoderFallback,
-                bufferProfile = prefs.bufferProfile,
-                seekPrecisionMode = prefs.seekPrecisionMode,
-                frameRateMatchMode = prefs.frameRateMatchMode,
-                enableVideoTunneling = prefs.enableVideoTunneling,
-                enableAudioOffload = prefs.enableAudioOffload,
-                externalSubtitleUri = savedState?.preferredSubtitleUri ?: item?.sidecarSubtitleUri,
-                externalSubtitleMime = savedState?.preferredSubtitleMime ?: item?.sidecarSubtitleMime,
-                externalSubtitleLabel = "Subtítulo externo",
+                item = item,
+                savedState = savedState,
+                category = initialCategory,
             )
-            startTrackInspection(videoUri)
-            startPositionTicker()
         }
     }
+
+    fun startPluginMovie(pluginId: String, ref: String, title: String, forceReload: Boolean = false) {
+        val playbackId = "kino-plugin://$pluginId/${Uri.encode(ref)}"
+        if (!forceReload && chromeState.value.videoUri == playbackId && playerSandbox.playerInstance.value != null) {
+            return
+        }
+        playerSandbox.release()
+        viewModelScope.launch {
+            try {
+                val plugin = kinoPluginRepository.getInstalled(pluginId)
+                    ?: throw IllegalArgumentException("El plugin ya no está instalado.")
+                require(plugin.enabled) { "El plugin está desactivado." }
+                val resolved = kinoPluginRuntime.call(
+                    plugin = plugin,
+                    function = "resolve",
+                    argument = JsonPrimitive(ref),
+                )
+                val stream = KinoPluginResultParser.stream(plugin, resolved, kinoPluginNetwork)
+                val dataSourceFactory = kinoPluginNetwork.mediaDataSourceFactory(
+                    allowedHosts = plugin.approvedHosts,
+                    headers = stream.headers,
+                )
+                startPlayback(
+                    videoUri = playbackId,
+                    title = title.ifBlank { "Película" },
+                    item = null,
+                    savedState = repository.getPlaybackState(playbackId),
+                    category = MediaCategory.MOVIES,
+                    stream = stream,
+                    mediaDataSourceFactory = dataSourceFactory,
+                )
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                val message = "No se pudo resolver la película: ${e.message ?: "error desconocido"}"
+                chromeState.update {
+                    it.copy(
+                        videoUri = playbackId,
+                        title = title.ifBlank { "Película" },
+                        videoItem = null,
+                        resolvedCategory = MediaCategory.MOVIES,
+                        toastMessage = message,
+                    )
+                }
+                playerSandbox.reportPlaybackError(message)
+            }
+        }
+    }
+
+    private suspend fun startPlayback(
+        videoUri: String,
+        title: String,
+        item: VideoItem?,
+        savedState: com.example.data.local.PlaybackStateEntity?,
+        category: MediaCategory,
+        stream: KinoPluginStream? = null,
+        mediaDataSourceFactory: androidx.media3.datasource.DataSource.Factory? = null,
+    ) {
+        val prefs = preferences.resolvedSettings.first().effective
+        chromeState.update {
+            it.copy(
+                videoUri = videoUri,
+                title = title,
+                videoItem = item,
+                resolvedCategory = category,
+                aspectMode = prefs.defaultAspectMode,
+                controlsVisible = true,
+                activeSheet = PlayerSheet.NONE,
+                toastMessage = null,
+            )
+        }
+
+        val resumePos = if (prefs.resumePolicy == ResumePolicy.ALWAYS_START) {
+            0L
+        } else {
+            savedState?.lastPositionMs?.let { pos ->
+                val dur = item?.durationMs ?: savedState.durationMs
+                if (dur > 0L && pos > dur - 3_000L) 0L else pos
+            } ?: 0L
+        }
+        val startSpeed = if (prefs.rememberSpeedPerVideo) {
+            savedState?.playbackSpeed ?: prefs.defaultSpeed
+        } else {
+            prefs.defaultSpeed
+        }
+        val streamSubtitle = stream?.subtitles?.firstOrNull()
+        val streamSubtitleMime = streamSubtitle?.let(::subtitleMimeType)
+
+        handledCompletionForUri = null
+        holdSpeedRestoreTarget = null
+        pendingWatchDeltaMs = 0L
+        sessionWatchedMs = 0L
+        lastTrackSignature = ""
+        val nowElapsed = SystemClock.elapsedRealtime()
+        lastTickElapsedMs = nowElapsed
+        lastSavedAtElapsedMs = nowElapsed
+        lastLivePublishElapsedMs = 0L
+
+        playerSandbox.loadMedia(
+            uriString = stream?.url ?: videoUri,
+            title = title,
+            startPositionMs = resumePos,
+            speed = startSpeed,
+            decoderPreference = prefs.decoderPreference,
+            enableDecoderFallback = prefs.enableSoftwareDecoderFallback,
+            bufferProfile = prefs.bufferProfile,
+            seekPrecisionMode = prefs.seekPrecisionMode,
+            frameRateMatchMode = prefs.frameRateMatchMode,
+            enableVideoTunneling = prefs.enableVideoTunneling,
+            enableAudioOffload = prefs.enableAudioOffload,
+            externalSubtitleUri = savedState?.preferredSubtitleUri ?: item?.sidecarSubtitleUri ?: streamSubtitle?.url,
+            externalSubtitleMime = savedState?.preferredSubtitleMime ?: item?.sidecarSubtitleMime ?: streamSubtitleMime,
+            externalSubtitleLabel = streamSubtitle?.label ?: "Subtítulo externo",
+            mimeType = stream?.mime,
+            mediaDataSourceFactory = mediaDataSourceFactory,
+        )
+        startTrackInspection(videoUri)
+        startPositionTicker()
+    }
+
+    private fun subtitleMimeType(subtitle: com.example.sandbox.plugins.KinoPluginSubtitle): String? =
+        when (subtitle.format ?: Uri.parse(subtitle.url).lastPathSegment?.substringAfterLast('.')) {
+            "srt" -> "application/x-subrip"
+            "vtt" -> "text/vtt"
+            else -> null
+        }
 
     private fun startTrackInspection(videoUri: String) {
         trackObserverJob?.cancel()
@@ -239,22 +324,27 @@ class PlayerViewModel(
                 if (signature == lastTrackSignature) return@collect
                 lastTrackSignature = signature
 
-                val refinedFromDb = repository.refineVideoCategoryIfNeeded(
+                val isPluginMovie = videoUri.startsWith("kino-plugin://")
+                val refinedFromDb = if (isPluginMovie) null else repository.refineVideoCategoryIfNeeded(
                     videoUri = videoUri,
                     audioLanguages = audioLangs,
                     subtitleFormats = subFormats,
                 )
 
-                val effectiveCategory = refinedFromDb ?: MediaClassifier.refineFromPlaybackTracks(
-                    title = chromeState.value.title,
-                    fileName = chromeState.value.videoItem?.fileName ?: chromeState.value.title,
-                    folderName = chromeState.value.videoItem?.folderName.orEmpty(),
-                    durationMs = engine.durationMs.takeIf { it > 0L } ?: (chromeState.value.videoItem?.durationMs ?: 0L),
-                    sidecarSubtitleMime = chromeState.value.videoItem?.sidecarSubtitleMime,
-                    sidecarSubtitleUri = chromeState.value.videoItem?.sidecarSubtitleUri,
-                    audioLanguages = audioLangs,
-                    subtitleFormats = subFormats,
-                )
+                val effectiveCategory = if (isPluginMovie) {
+                    MediaCategory.MOVIES
+                } else {
+                    refinedFromDb ?: MediaClassifier.refineFromPlaybackTracks(
+                        title = chromeState.value.title,
+                        fileName = chromeState.value.videoItem?.fileName ?: chromeState.value.title,
+                        folderName = chromeState.value.videoItem?.folderName.orEmpty(),
+                        durationMs = engine.durationMs.takeIf { it > 0L } ?: (chromeState.value.videoItem?.durationMs ?: 0L),
+                        sidecarSubtitleMime = chromeState.value.videoItem?.sidecarSubtitleMime,
+                        sidecarSubtitleUri = chromeState.value.videoItem?.sidecarSubtitleUri,
+                        audioLanguages = audioLangs,
+                        subtitleFormats = subFormats,
+                    )
+                }
 
                 chromeState.update { state ->
                     state.copy(
@@ -581,10 +671,19 @@ class PlayerViewModel(
         private val playerSandbox: PlayerSandbox,
         private val preferences: PreferencesDataStore,
         private val supervisor: SandboxSupervisor,
+        private val kinoPluginRepository: KinoPluginRepository,
+        private val kinoPluginRuntime: KinoPluginRuntime,
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return PlayerViewModel(repository, playerSandbox, preferences, supervisor) as T
+            return PlayerViewModel(
+                repository,
+                playerSandbox,
+                preferences,
+                supervisor,
+                kinoPluginRepository,
+                kinoPluginRuntime,
+            ) as T
         }
     }
 }

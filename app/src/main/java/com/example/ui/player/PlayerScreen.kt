@@ -151,6 +151,9 @@ import kotlin.math.abs
 @Composable
 fun PlayerScreen(
     videoUri: String,
+    pluginId: String? = null,
+    pluginRef: String? = null,
+    pluginTitle: String? = null,
     viewModel: PlayerViewModel,
     isInPipMode: Boolean,
     onNavigateBack: () -> Unit,
@@ -167,8 +170,12 @@ fun PlayerScreen(
     var lockPillVisible by remember(videoUri) { mutableStateOf(true) }
     var isPressingUnlock by remember { mutableStateOf(false) }
 
-    LaunchedEffect(videoUri) {
-        viewModel.startVideo(videoUri)
+    LaunchedEffect(videoUri, pluginId, pluginRef, pluginTitle) {
+        if (pluginId != null && pluginRef != null) {
+            viewModel.startPluginMovie(pluginId, pluginRef, pluginTitle.orEmpty())
+        } else {
+            viewModel.startVideo(videoUri)
+        }
     }
 
     LaunchedEffect(isInPipMode) {

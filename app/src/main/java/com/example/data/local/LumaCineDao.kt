@@ -41,6 +41,21 @@ data class VideoWithProgressTuple(
 
 @Dao
 interface LumaCineDao {
+    @Query("SELECT * FROM kino_plugins ORDER BY installedAtMs DESC")
+    fun observeKinoPlugins(): Flow<List<KinoPluginEntity>>
+
+    @Query("SELECT * FROM kino_plugins WHERE id = :pluginId LIMIT 1")
+    suspend fun getKinoPlugin(pluginId: String): KinoPluginEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertKinoPlugin(plugin: KinoPluginEntity)
+
+    @Query("UPDATE kino_plugins SET enabled = :enabled WHERE id = :pluginId")
+    suspend fun setKinoPluginEnabled(pluginId: String, enabled: Boolean)
+
+    @Query("DELETE FROM kino_plugins WHERE id = :pluginId")
+    suspend fun deleteKinoPlugin(pluginId: String)
+
     @Query("SELECT * FROM linked_folders ORDER BY displayName ASC")
     fun observeLinkedFolders(): Flow<List<LinkedFolderEntity>>
 
